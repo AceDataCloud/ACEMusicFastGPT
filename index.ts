@@ -14,10 +14,10 @@ const resultSchema = z.object({
 
 export default defineToolSet({
   manifest: {
-    pluginId: 'acedataAceMusic', version: '0.2.0',
+    pluginId: 'acedataAceMusic', version: '0.2.1',
     name: { en: 'ACE Music by Ace Data Cloud', 'zh-CN': 'ACE Music 音乐' },
     description: { en: 'Create music and lyrics, import references and retrieve tasks.', 'zh-CN': '生成歌曲和歌词、导入参考音轨并查询任务。' },
-    versionDescription: { en: 'Reference asset import, lookup and idea generation', 'zh-CN': '参考素材导入、查询与灵感创作' },
+    versionDescription: { en: 'Include license texts in the plugin package', 'zh-CN': '在插件包内保留许可证文本' },
     author: 'Ace Data Cloud', repoUrl: 'https://github.com/AceDataCloud/ACEMusicFastGPT',
     tutorialUrl: 'https://github.com/AceDataCloud/ACEMusicFastGPT#readme', tags: ['multimodal'], permission: [],
   },
