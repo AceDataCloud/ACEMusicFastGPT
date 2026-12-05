@@ -1,23 +1,33 @@
 import { createToolHandler, defineToolSet } from '@fastgpt-plugin/sdk-factory';
 import z from 'zod';
 
-import { invoke } from './src/client.ts';
+import { invokeTool, taskStatuses } from './src/client.ts';
 
 const secretSchema = z.object({
   apiKey: z.string().min(1).meta({ title: 'Ace Data Cloud application API key', isSecret: true }),
 });
 
-const resultSchema = z.object({
+const taskResultSchema = z.object({
+  task_id: z.string().meta({ title: 'Original task ID' }),
+  task_status: z.enum(taskStatuses).meta({ title: 'Task status' }),
+  audio_urls: z.array(z.string()).meta({ title: 'Delivered audio URLs' }),
+  asset_id: z.string().optional().meta({ title: 'Available reference asset ID' }),
+  error_code: z.literal('missing_result').optional().meta({ title: 'Result error' }),
+});
+
+const resultSchema = taskResultSchema.partial().extend({
   result: z.record(z.string(), z.unknown()).meta({ title: 'ACE Music response' }),
-  task_id: z.string().meta({ title: 'Task ID, when supplied by the API' }),
+  task_id: z.string().meta({ title: 'Original task ID, when available' }),
+  task_results: z.array(taskResultSchema).optional().meta({ title: 'Task results' }),
+  missing_task_ids: z.array(z.string()).optional().meta({ title: 'Task IDs omitted by the API' }),
 });
 
 export default defineToolSet({
   manifest: {
-    pluginId: 'acedataAceMusic', version: '0.2.1',
+    pluginId: 'acedataAceMusic', version: '0.2.2',
     name: { en: 'ACE Music by Ace Data Cloud', 'zh-CN': 'ACE Music 音乐' },
     description: { en: 'Create music and lyrics, import references and retrieve tasks.', 'zh-CN': '生成歌曲和歌词、导入参考音轨并查询任务。' },
-    versionDescription: { en: 'Include license texts in the plugin package', 'zh-CN': '在插件包内保留许可证文本' },
+    versionDescription: { en: 'Verify original tasks and expose delivered results', 'zh-CN': '校验原任务并返回可用终态结果' },
     author: 'Ace Data Cloud', repoUrl: 'https://github.com/AceDataCloud/ACEMusicFastGPT',
     tutorialUrl: 'https://github.com/AceDataCloud/ACEMusicFastGPT#readme', tags: ['multimodal'], permission: [],
   },
@@ -36,11 +46,7 @@ export default defineToolSet({
           prompt: z.string().trim().min(1).max(20000).meta({ title: 'Music or lyrics idea', isToolParam: true }),
           model: z.enum(['acemusic-v1.1', 'acemusic-v1']).optional().meta({ title: 'Model', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'generate', input);
-          const id = result.task_id ?? result.id;
-          return { result, task_id: typeof id === 'string' ? id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'generate', input),
       }),
     },
     {
@@ -55,10 +61,7 @@ export default defineToolSet({
           url: z.string().url().meta({ title: 'Public HTTPS file URL', isToolParam: true }),
           name: z.string().optional().meta({ title: 'Display name', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'upload_asset', input);
-          return { result, task_id: typeof result.task_id === 'string' ? result.task_id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'upload_asset', input),
       }),
     },
     {
@@ -71,10 +74,7 @@ export default defineToolSet({
         inputSchema: z.object({
           id: z.string().min(1).meta({ title: 'Owned asset ID', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'get_asset', input);
-          return { result, task_id: typeof result.task_id === 'string' ? result.task_id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'get_asset', input),
       }),
     },
     {
@@ -89,10 +89,7 @@ export default defineToolSet({
           page: z.number().int().min(1).optional().meta({ title: 'Page', isToolParam: true }),
           page_size: z.number().int().min(1).max(100).optional().meta({ title: 'Page size', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'list_assets', input);
-          return { result, task_id: typeof result.task_id === 'string' ? result.task_id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'list_assets', input),
       }),
     },
     {
@@ -108,11 +105,7 @@ export default defineToolSet({
           title: z.string().trim().min(1).max(20000).meta({ title: 'Title', isToolParam: true }),
           model: z.enum(['acemusic-v1.1', 'acemusic-v1']).optional().meta({ title: 'Model', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'custom', input);
-          const id = result.task_id ?? result.id;
-          return { result, task_id: typeof id === 'string' ? id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'custom', input),
       }),
     },
     {
@@ -127,11 +120,7 @@ export default defineToolSet({
           name: z.string().trim().min(1).max(20000).optional().meta({ title: 'Display name', isToolParam: true }),
           audio_id: z.string().trim().min(1).max(20000).optional().meta({ title: 'Owned track ID', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'upload', input);
-          const id = result.task_id ?? result.id;
-          return { result, task_id: typeof id === 'string' ? id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'upload', input),
       }),
     },
     {
@@ -148,11 +137,7 @@ export default defineToolSet({
           title: z.string().trim().min(1).max(20000).optional().meta({ title: 'Title', isToolParam: true }),
           audio_influence: z.number().min(1).max(100).optional().meta({ title: 'Audio influence (1–100)', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'cover', input);
-          const id = result.task_id ?? result.id;
-          return { result, task_id: typeof id === 'string' ? id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'cover', input),
       }),
     },
     {
@@ -170,11 +155,7 @@ export default defineToolSet({
           title: z.string().trim().min(1).max(20000).optional().meta({ title: 'Title', isToolParam: true }),
           audio_influence: z.number().min(1).max(100).optional().meta({ title: 'Audio influence (1–100)', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'mashup', input);
-          const id = result.task_id ?? result.id;
-          return { result, task_id: typeof id === 'string' ? id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'mashup', input),
       }),
     },
     {
@@ -188,11 +169,7 @@ export default defineToolSet({
           prompt: z.string().trim().min(1).max(20000).meta({ title: 'Music or lyrics idea', isToolParam: true }),
           style: z.string().trim().min(1).max(20000).optional().meta({ title: 'Musical style', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'lyrics', input);
-          const id = result.task_id ?? result.id;
-          return { result, task_id: typeof id === 'string' ? id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'lyrics', input),
       }),
     },
     {
@@ -205,11 +182,7 @@ export default defineToolSet({
         inputSchema: z.object({
           task_id: z.string().trim().min(1).max(20000).meta({ title: 'Task ID', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'retrieve', input);
-          const id = result.task_id ?? result.id;
-          return { result, task_id: typeof id === 'string' ? id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'retrieve', input),
       }),
     },
     {
@@ -222,11 +195,7 @@ export default defineToolSet({
         inputSchema: z.object({
           task_ids: z.string().trim().min(1).meta({ title: 'Task IDs (one per line)', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'batch', input);
-          const id = result.task_id ?? result.id;
-          return { result, task_id: typeof id === 'string' ? id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'batch', input),
       }),
     },
     {
@@ -237,14 +206,13 @@ export default defineToolSet({
       handler: createToolHandler({
         secretSchema, outputSchema: resultSchema,
         inputSchema: z.object({
+          type: z.enum(['audios','lyrics']).optional().meta({ title: 'Task type', isToolParam: true }),
+          created_at_min: z.number().nonnegative().optional().meta({ title: 'Earliest creation time (Unix seconds)', isToolParam: true }),
+          created_at_max: z.number().nonnegative().optional().meta({ title: 'Latest creation time (Unix seconds)', isToolParam: true }),
           page: z.number().int().min(1).max(10001).optional().meta({ title: 'Page (1–10001)', isToolParam: true }),
           page_size: z.number().int().min(1).max(100).optional().meta({ title: 'Items per page (1–100)', isToolParam: true }),
         }),
-        handler: async (input, ctx) => {
-          const result = await invoke(ctx.secrets?.apiKey ?? '', 'history', input);
-          const id = result.task_id ?? result.id;
-          return { result, task_id: typeof id === 'string' ? id : '' };
-        },
+        handler: async (input, ctx) => invokeTool(ctx.secrets?.apiKey ?? '', 'history', input),
       }),
     },
   ],
